@@ -339,6 +339,9 @@ class Board {
         meter.height = 12;
         d.appendChild(meter);
         PolishMeter.register(meter);
+        const pv = PreviewVolume.control();
+        pv.classList.add("board_preview_volume");
+        d.appendChild(pv);
 
         const wrap = document.createElement("div");
         wrap.className = "board_list_wrap";

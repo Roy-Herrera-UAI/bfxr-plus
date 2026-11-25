@@ -12,6 +12,8 @@ Adds to every synth tab:
 - **Repeat test**: plays the sound many times with random pitch/volume, like a game would.
 - **Sound Board**: keep sounds from any synth, compare them, run a 30-second game session test and export them all as WAVs.
 - **Ear-safe export**: nothing exported peaks above −1 dBFS.
+- **Preview volume**: a listening-only volume control (shared by all tabs) so normalized sounds don't blast your ears. Exports are unaffected.
+- **Better Mixfxr**: up to four layers, each with a specific preset or one of your own saved sounds, plus per-layer delay, pitch, level, reverse, mute and solo preview. Layers that add up past full scale are scaled down instead of clipped.
 
 `standalone/Bfxr-Plus.html` is a single self-contained build: open it in any browser. Rebuild with `node compile.js` (output in `bin/`).
 

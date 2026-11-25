@@ -1,12 +1,12 @@
 class Mixr extends PresetSynth {
     name = 'Mixr';
-    tooltip = 'Two sounds together.';
+    tooltip = 'Up to four sounds layered together.';
     canvas_bg_logo = "img/logo_mixr.svg";
     static DSP = Mixr_DSP;
     hide_params = ['masterVolume', 'seed', 'sources'];
     param_info = [
         ...PresetSynth.common_params,
-        ['Balance', 'Balance between the two sounds.', 'balance', 0.5, 0, 1],
+        ['Balance A↔B', 'Balance between layers A and B. Layers C and D use only their own Level.', 'balance', 0.5, 0, 1],
         {type:'TEXT', name:'sources', default_value:'[]', max_length:60000}
     ];
     recipes = [
@@ -129,7 +129,7 @@ class Mixr extends PresetSynth {
         if (checkLocked && this.locked_param(name)) return;
         let sources;
         try { sources = typeof value === 'string' ? JSON.parse(value.slice(0,60000)) : value; } catch { sources = []; }
-        const clean = (Array.isArray(sources) ? sources : []).slice(0,2).map(source => {
+        const clean = (Array.isArray(sources) ? sources : []).slice(0,Mixr_DSP.MAX_LAYERS).map(source => {
             const synth = source && Mixr.source(source.synth);
             if (!synth) return null;
             const entry={synth:synth.name, name:typeof source.name === 'string' ? source.name.slice(0,60) : synth.name,
@@ -140,29 +140,48 @@ class Mixr extends PresetSynth {
                 if(templates.some(t=>t[2]===source.selectedGenerator))entry.selectedGenerator=source.selectedGenerator;
             } else if(templates.some(t=>t[2]===source.generator))entry.generator=source.generator;
             if(Number.isFinite(source.renderSeed))entry.renderSeed=SoundDSP.clamp(source.renderSeed,0,1);
+            Mixr.copy_layer_settings(source,entry);
             return entry;
         });
         this.params.sources = JSON.stringify(clean);
         this.sound_params = null;
     }
+    // Per-layer settings (delay, pitch, level, reverse, mute) are saved only when not default.
+    static copy_layer_settings(from,to) {
+        const s=Mixr_DSP.layer_settings(from);
+        for(const key of ['offset','pitch','gain'])if(s[key]!==0)to[key]=s[key];
+        for(const key of ['reverse','mute'])if(s[key])to[key]=true;
+        return to;
+    }
+    static valid_slot(slot) { return Number.isInteger(slot) && slot>=0 && slot<Mixr_DSP.MAX_LAYERS; }
+    set_layer(slot,changes) {
+        if(!Mixr.valid_slot(slot))return false;
+        const sources=this.get_sources();
+        if(!sources[slot])return false;
+        sources[slot]={...sources[slot],...changes};
+        this.set_param('sources',sources);
+        return true;
+    }
     set_source(slot,synth,name) {
-        if (slot!==0 && slot!==1) return false;
+        if (!Mixr.valid_slot(slot)) return false;
         if (synth && synth.name === 'Mixr') return false;
         const sources=this.get_sources();
         while(sources.length<=slot)sources.push(null);
-        sources[slot]=synth ? {synth:synth.name,name:name||synth.name,params:synth.params} : null;
+        const keep=sources[slot] ? Mixr.copy_layer_settings(sources[slot],{}) : {};
+        sources[slot]=synth ? {synth:synth.name,name:name||synth.name,params:synth.params,...keep} : null;
+        while(sources.length && !sources[sources.length-1])sources.pop();
         this.set_param('sources',sources);
         return true;
     }
     set_generator(slot,name,generator) {
-        if(slot!==0 && slot!==1)return false;
+        if(!Mixr.valid_slot(slot))return false;
         const sources=this.get_sources();
         const current=sources[slot];
         const previous=current && current.synth===name ? current.selectedGenerator || current.generator : undefined;
         const next=Mixr.generated_source(name,generator,previous);
         if(!next)return false;
         while(sources.length<=slot)sources.push(null);
-        sources[slot]=next;
+        sources[slot]=current ? Mixr.copy_layer_settings(current,next) : next;
         this.set_param('sources',sources);
         return true;
     }
@@ -174,7 +193,7 @@ class Mixr extends PresetSynth {
     regenerate_both() {
         if(this.locked_param('sources'))return;
         const sources=this.get_sources().map(current=>current && current.generator
-            ? Mixr.generated_source(current.synth,current.generator,current.selectedGenerator) || current : current);
+            ? Mixr.copy_layer_settings(current,Mixr.generated_source(current.synth,current.generator,current.selectedGenerator) || current) : current);
         this.set_param('sources',sources);
     }
     after_recipe(recipe) {

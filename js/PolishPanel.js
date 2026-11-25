@@ -220,6 +220,7 @@ Object.assign(Tab.prototype, {
         meter.title = "Live output peak. Ticks: −36, −24, −12, −6, 0 dB. Green is comfortable, yellow is loud, red is too hot.";
         panel.appendChild(meter);
         PolishMeter.register(meter);
+        panel.appendChild(PreviewVolume.control());
         const stats = document.createElement("div");
         stats.className = "polish_stats";
         panel.appendChild(stats);
@@ -302,6 +303,14 @@ Object.assign(Tab.prototype, {
         }
         const level_label = this.polish_inputs.level.range.closest("tr").cells[0];
         level_label.textContent = s.normalize ? "Peak" : "Gain";
+        const vol = this.sliders && this.sliders.masterVolume;
+        if (vol) {
+            const box = vol.sliderElem.parentNode;
+            box.classList.toggle("volume_overridden", !!s.normalize);
+            box.title = s.normalize
+                ? "Normalize (in Polish) sets this sound's loudness, so this slider has no effect. To hear previews more quietly, use Preview vol in the Polish panel."
+                : "Adjust the volume of the currently selected sound.";
+        }
         this.refresh_polish_stats();
     },
 

@@ -319,3 +319,47 @@ dialog.board_dialog .board_head button {
     display: flex;
     gap: 3px;
 }
+
+/* Preview volume (listening level only) */
+.preview_volume {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 4px 0 2px 0;
+    cursor: help;
+}
+.preview_volume > span:first-child {
+    white-space: nowrap;
+}
+.preview_volume input.polish_range {
+    flex: 1 1 auto;
+}
+.board_preview_volume {
+    max-width: 360px;
+}
+.volume_overridden {
+    opacity: 0.45;
+}
+
+/* ---------- Mixfxr layers ---------- */
+.mix-editor { padding: 6px 6px 4px 6px !important; }
+.mix-layer {
+    border: 1px solid var(--panel-border-color);
+    padding: 4px 5px;
+    margin-bottom: 5px;
+    background: var(--alternating-table-row-color);
+}
+.mix-layer-muted { opacity: 0.55; }
+.mix-editor .mix-slot { display: flex; align-items: center; gap: 4px; margin-bottom: 3px !important; }
+.mix-letter { font-weight: bold; width: 12px; }
+.mix-editor .mix-slot select { flex: 1 1 0; min-width: 0; padding: 2px; font-size: 12px; }
+.mix-editor .mix-slot select.mix-preset { flex: 1.1 1 0; }
+.mix-editor button { padding: 2px 6px !important; font-size: 12px; }
+.mix-knobs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 11px; padding-left: 14px; }
+.mix-knobs label { display: flex; align-items: center; gap: 2px; cursor: help; }
+.mix-knobs input.value_box { width: 34px; font-size: 11px; }
+.mix-knobs .polish_unit { font-size: 10px; }
+.mix-knobs input[type=checkbox] { margin: 0 2px 0 0; }
+.mix-knobs-off { opacity: 0.45; }
+.mix-check { cursor: pointer !important; }
+.mix-bar { display: flex; gap: 6px; }

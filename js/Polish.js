@@ -224,8 +224,13 @@ class Polish {
             Polish.bus = AUDIO_CONTEXT.createGain();
             Polish.analyser = AUDIO_CONTEXT.createAnalyser();
             Polish.analyser.fftSize = 1024;
+            // The meter reads the sound's real level; Preview volume only
+            // changes what reaches your speakers, never the exported files.
+            Polish.monitor = AUDIO_CONTEXT.createGain();
+            Polish.monitor.gain.value = PreviewVolume.gain();
             Polish.bus.connect(Polish.analyser);
-            Polish.analyser.connect(AUDIO_CONTEXT.destination);
+            Polish.analyser.connect(Polish.monitor);
+            Polish.monitor.connect(AUDIO_CONTEXT.destination);
         }
         return Polish.bus;
     }
@@ -278,6 +283,55 @@ RealizedSound.prototype.play = function (loop = false) {
     this.source.onended = () => { try { src.disconnect(); } catch (e) {} };
     PolishMeter.wake();
 };
+
+/* Listening level for previews only (0–100 %, perceptual curve). Shared by every tab. */
+class PreviewVolume {
+    static KEY = "preview_volume";
+    static controls = new Set();
+    static value = (() => {
+        try {
+            const v = parseFloat(localStorage.getItem("preview_volume"));
+            return Number.isFinite(v) ? Math.clamp(v, 0, 100) : 50;
+        } catch (e) { return 50; }
+    })();
+
+    static gain() { return Math.pow(PreviewVolume.value / 100, 2); }
+
+    static set(v) {
+        PreviewVolume.value = Math.clamp(+v || 0, 0, 100);
+        try { localStorage.setItem(PreviewVolume.KEY, String(PreviewVolume.value)); } catch (e) {}
+        if (Polish.monitor) Polish.monitor.gain.setTargetAtTime(PreviewVolume.gain(), AUDIO_CONTEXT.currentTime, 0.015);
+        for (const c of PreviewVolume.controls) c.sync();
+    }
+
+    // Builds a "Preview volume" row: label, range, % box.
+    static control() {
+        const row = document.createElement("div");
+        row.className = "preview_volume";
+        row.title = "How loud previews play on your speakers or headphones. Only affects listening: exported files, the meter and the Sound Board numbers are unchanged. Shared by every tab and remembered.";
+        const label = document.createElement("span");
+        label.textContent = "Preview vol";
+        const range = document.createElement("input");
+        range.type = "range";
+        range.min = 0; range.max = 100; range.step = 1;
+        range.className = "polish_range";
+        range.setAttribute("aria-label", "Preview volume");
+        const box = make_value_box(0, 100, PreviewVolume.value, v => PreviewVolume.set(v), "Preview volume in %.");
+        const unit = document.createElement("span");
+        unit.className = "polish_unit";
+        unit.textContent = "%";
+        range.addEventListener("input", () => PreviewVolume.set(range.value));
+        range.addEventListener("keydown", e => e.stopPropagation());
+        row.append(label, range, box, unit);
+        const ctl = {sync() {
+            range.value = PreviewVolume.value;
+            if (document.activeElement !== box) box.value = Math.round(PreviewVolume.value);
+        }};
+        ctl.sync();
+        PreviewVolume.controls.add(ctl);
+        return row;
+    }
+}
 
 /* Live peak meters: every registered canvas shows the shared bus level. */
 class PolishMeter {

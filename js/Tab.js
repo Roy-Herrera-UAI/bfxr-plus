@@ -1270,7 +1270,8 @@ class Tab {
         const mix=tabs.find(tab=>tab.name==='Mixr');
         if(!mix)return;
         const sources=mix.synth.get_sources();
-        const slot=!sources[0]?0:!sources[1]?1:-1;
+        let slot=-1;
+        for(let i=0;i<Mixr_DSP.MAX_LAYERS;i++)if(!sources[i]){slot=i;break;}
         mix.set_active_tab();
         if(slot<0){
             const params={...mix.synth.default_params(),masterVolume:mix.synth.params.masterVolume};

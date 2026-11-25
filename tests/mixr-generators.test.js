@@ -17,28 +17,33 @@ test('Mixr catalog exposes preset generators without generated files or retired 
  assert.deepEqual(plain(run("new Mixr().recipes.find(recipe=>recipe.id==='reality_error').pair")),['Riftr','Glitchr']);
  assert.equal(run("new Mixr().recipes.find(recipe=>recipe.id==='reality_error').tip"),'Sci-fi × Glitches.');
 });
-test('Mixfxr dropdowns select synths without listing their presets',()=>{
+test('Mixfxr layer editor picks synths, specific presets and per-layer settings',()=>{
  const {run,load}=setup();load('js/MixEditor.js');
  const result=plain(run(`(()=>{
-  function element(){return {children:[],appendChild(child){this.children.push(child);},
-   replaceChildren(){this.children=[];},setAttribute(name,value){this[name]=value;},
+  function element(){return {children:[],classList:{toggle(){},add(){}},appendChild(child){this.children.push(child);},
+   append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},setAttribute(name,value){this[name]=value;},
    addEventListener(name,listener){this[name]=listener;}};}
-  globalThis.document={createElement:element};
+  globalThis.document={createElement:element,activeElement:null};
+  globalThis.make_value_box=(min,max,value,commit)=>{const box=element();box.commit=commit;return box;};
   const mix=new Mixr(),source=new Clonkr();mix.set_source(0,source,'Glass');
   const editor=new MixEditor({synth:mix,parameter_changed(){editor.update();}},element());
   const selectA=editor.rows[0].select,selectB=editor.rows[1].select;
-  const before={options:selectA.children.map(option=>[option.value,option.textContent]),
-   value:selectA.value,title:selectA.title,empty:selectB.value};
+  const flat=select=>select.children.flatMap(o=>o.children&&o.children.length?o.children:[o]).map(o=>[o.value,o.textContent]);
+  const before={options:flat(selectA),value:selectA.value,title:selectA.title,empty:selectB.value,
+   hidden:editor.rows.map(r=>!!r.wrap.hidden)};
   selectA.value='Jinglr';selectA.change();
   selectB.value='Clonkr';selectB.change();
-  return {before,sources:mix.get_sources().map(source=>[source.synth,source.generator]),
+  const presetB=editor.rows[1].preset;presetB.value='generate_glass_ping';presetB.change();
+  editor.rows[1].boxes.offset.commit(120);editor.rows[1].boxes.pitch.commit(-3);
+  return {before,sources:mix.get_sources().map(source=>[source.synth,source.generator,source.offset||0,source.pitch||0]),
    selected:[selectA.value,selectB.value]};
  })()`));
- assert.deepEqual(result.before.options,[['empty','Choose a synth…'],['Transfxr','Transfxr'],['Clonkr','Tangs'],['Jinglr','Jingles']]);
+ assert.deepEqual(result.before.options,[['empty','— empty —'],['Transfxr','Transfxr'],['Clonkr','Tangs'],['Jinglr','Jingles']]);
  assert.equal(result.before.value,'Clonkr');
  assert.equal(result.before.title,'Tangs · Glass');
  assert.equal(result.before.empty,'empty');
- assert.deepEqual(result.sources,[['Jinglr','*'],['Clonkr','*']]);
+ assert.deepEqual(result.before.hidden,[false,false,true,true]);
+ assert.deepEqual(result.sources,[['Jinglr','*',0,0],['Clonkr','generate_glass_ping',120,-3]]);
  assert.deepEqual(result.selected,['Jinglr','Clonkr']);
 });
 test('Regen keeps the chosen family and the other source unchanged',()=>{
@@ -60,11 +65,11 @@ test('Mixr generator snapshots survive named links and replay without regenerati
  const copy=new Mixr();copy.apply_params(saved[2]);s.generate_sound();copy.generate_sound();
  return JSON.stringify(s.params)===before&&copy.get_sources()[0].generator==='generate_glass_ping'&&s.sound.getBuffer().every((v,i)=>v===copy.sound.getBuffer()[i]);})()`),true);
 });
-test('Invalid generators cannot execute arbitrary methods or replace a slot',()=>{
+test('Invalid generators cannot execute arbitrary methods or use a slot past D',()=>{
  const {run}=setup();
  assert.equal(run(`(()=>{const s=new Mixr();s.set_generator(0,'Clonkr','generate_glass_ping');const before=s.params.sources;
  for(const method of ['constructor','set_param','generate_sound','mutate_params','generate_missing'])if(s.set_generator(0,'Clonkr',method)!==false)return false;
- return s.params.sources===before&&s.set_generator(2,'Clonkr','generate_glass_ping')===false;})()`),true);
+ return s.params.sources===before&&s.set_generator(4,'Clonkr','generate_glass_ping')===false&&s.set_generator(-1,'Clonkr','generate_glass_ping')===false;})()`),true);
 });
 test('Legacy snapshots remain playable and are not silently regenerated as another preset',()=>{
  const {run}=setup();
