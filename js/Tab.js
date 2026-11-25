@@ -29,6 +29,8 @@ class Tab {
         document.addEventListener("keydown", this.on_key_down.bind(this), false);
 
         this.synth = synth_specification;
+        this.value_boxes = {};
+        if (this.init_polish) this.init_polish();
 
         var tab_name = synth_specification.name;
         // Store tab name
@@ -242,7 +244,7 @@ class Tab {
             this.setup_slider(master_volume_container_div, "masterVolume", master_vol_min, master_vol_max, master_vol_default, this.volume_slider_changed.bind(this), volume_tooltip,true);
 
             var master_volume_label = document.createElement("span");
-            master_volume_label.innerText = "Sound Volume";
+            master_volume_label.innerText = "Volume";
             master_volume_label.title = volume_tooltip;
             master_volume_container_div.appendChild(master_volume_label);
 
@@ -285,6 +287,8 @@ class Tab {
 
         }
 
+
+        if (this.build_polish_panel) this.build_polish_panel(tab_page);
 
         this.template_list = template_list;
 
@@ -331,6 +335,7 @@ class Tab {
         this.update_ui_params();
         this.update_ablements();
         this.update_locks();
+        if (this.update_polish_ui) this.update_polish_ui();
     }
 
     update_mix_button(){
@@ -382,6 +387,7 @@ class Tab {
                 } else {
                     slider.enable();
                 }
+                if (this.value_boxes[param_name]) this.value_boxes[param_name].disabled = param_disabled;
             } else {
                 //not supported yet - this code is just for the square duty stuff right now.
             }   
@@ -423,6 +429,7 @@ class Tab {
                 var slider = this.sliders[param_name];
                 if (slider) {
                     slider.setValue(value);
+                    this.sync_value_box(param_name, value);
                 }
             } else {
                 switch (param.type) {
@@ -453,6 +460,8 @@ class Tab {
                     case "KNOB_TRANSITION":
                         this.update_transition_control(param.name);
                         break;  
+                    case "TEXT":
+                        break;
                     default:
                         console.error("Unknown param type: " + param.type); 
                 }
@@ -569,7 +578,13 @@ class Tab {
     }
 
 
-    setup_slider(parent_node, slider_id, min, max, defaultval, handler_fn, tooltip, mini = false) {
+    sync_value_box(slider_id, value) {
+        const box = this.value_boxes[slider_id];
+        if (!box || document.activeElement === box) return;
+        box.value = format_value(value, +box.dataset.min, +box.dataset.max);
+    }
+
+    setup_slider(parent_node, slider_id, min, max, defaultval, handler_fn, tooltip, mini = false, value_parent = null) {
         var uid = this.name + "_slider_" + slider_id;
         var global_vol_input = document.createElement("input");
         global_vol_input.type = "text";
@@ -613,6 +628,17 @@ class Tab {
         }
 
         slider.on("slideStop", handler_fn);
+
+        // Typed values: a number box next to every slider.
+        const box = make_value_box(min, max, defaultval, (value) => {
+            slider.setValue(value);
+            handler_fn(value);
+        }, tooltip);
+        if (mini === true) box.classList.add("value_box_mini");
+        (value_parent || parent_node).appendChild(box);
+        this.value_boxes[slider_id] = box;
+        slider.on("slide", (value) => this.sync_value_box(slider_id, value));
+        slider.on("slideStop", (value) => this.sync_value_box(slider_id, value));
 
         this.sliders[slider_id] = slider;        
     }
@@ -753,7 +779,11 @@ class Tab {
         parameter_cell.classList.add("slider_container");
         parameter_cell.rowSpan = rowspan;
 
-        this.setup_slider(parameter_cell, parameter_name, min, max, default_value, this.slider_changed.bind(this, parameter_name),tooltip);
+        var value_cell = new_row.insertCell();
+        value_cell.classList.add("value_column");
+        value_cell.rowSpan = rowspan;
+
+        this.setup_slider(parameter_cell, parameter_name, min, max, default_value, this.slider_changed.bind(this, parameter_name),tooltip, false, value_cell);
 
     }
 
@@ -913,6 +943,7 @@ class Tab {
 
         this.update_ui_params();
         this.update_ablements();
+        if (this.update_polish_ui) this.update_polish_ui();
         return true;
     }
 
@@ -1107,9 +1138,14 @@ class Tab {
     export_wav_button_clicked() {            
         var wav_uri = this.synth.generate_sound_uri();
 
+        const wav_name = this.files[this.selected_file_index][0]+".wav";
+        if (typeof FileSaver !== 'undefined' && FileSaver.host) {
+            FileSaver.save(wav_name, wav_uri);
+            return;
+        }
         const a = document.createElement('a');
         a.href = wav_uri;
-        a.download = this.files[this.selected_file_index][0]+".wav";
+        a.download = wav_name;
         a.click();
         a.remove();
     }
@@ -1156,11 +1192,13 @@ class Tab {
                 let params = JSON.parse(file[1]);
 
                 tab.synth.apply_params(params);
+                if (typeof Polish !== 'undefined') tab._polish_override = Polish.normalize_settings(file[3] || tab.last_polish);
                 tab.synth.generate_sound();
                 //pause a bit
                 await new Promise(resolve => setTimeout(resolve, 10));
 
-                let datauri = tab.synth.generate_sound_uri();
+                let datauri = tab.synth.sound.getDataUri();
+                tab._polish_override = null;
                 var cropped_datauri = datauri.split(",")[1];
                 folder.file(sound_name+".wav", cropped_datauri, {base64: true});
                 progress_bar_val++;
@@ -1181,6 +1219,7 @@ class Tab {
         //create a zip file
         zip.generateAsync({type:"blob"}).then(function(content) {
             download_link.href = URL.createObjectURL(content);
+            download_link.onclick = (e) => { e.preventDefault(); FileSaver.save("all_sounds.zip", content); };
             download_link.style.display = "block";
             progress_bar.value = progress_bar.max;
             export_progress_text.innerText = "zip file generated!";
@@ -1193,19 +1232,13 @@ class Tab {
         var file_jstor_json_string = this.serialize_params();
         var file_name = this.files[this.selected_file_index][0]+".bfxr";
         //save file to local computer
-        var a = document.createElement('a');
-        a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(file_jstor_json_string);
-        a.download = file_name;
-        a.click();
+        FileSaver.save(file_name, new Blob([file_jstor_json_string]));
     }
 
     save_bfxrcol_button_clicked() {
         console.log("Save bfxrcol button clicked");
         var save_str = SaveLoad.serialize_collection();
-        var a = document.createElement('a');
-        a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(save_str);
-        a.download = 'collection.bcol';
-        a.click();
+        FileSaver.save('collection.bcol', new Blob([save_str]));
     }
 
     open_data_button_clicked() {
@@ -1434,7 +1467,7 @@ class Tab {
         console.log(this.name + " sKey down: " + event.key);
 
         //check if the tab is focused
-        if (this.active){
+        if (this.active && !document.querySelector("dialog[open]")){
             //ignore if currently typing in the filename (into a file_item_name contenteditable has focus)
             if (document.activeElement.isContentEditable || document.activeElement.classList.contains("file_item_name") ||
                 ["SELECT", "TEXTAREA", "INPUT"].includes(document.activeElement.tagName)){

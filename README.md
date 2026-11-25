@@ -2,6 +2,19 @@
 `make` shows help. Use `make desktop` for this platform, `make serve` for web preparation/serving,
 and `make distro` for archive assembly. See [root build commands](docs/build-commands.md).
 
+## Bfxr Plus (this fork)
+
+Adds to every synth tab:
+
+- **Typed values**: a number box next to every slider (Enter to apply, arrows to nudge, Shift for bigger steps).
+- **Polish panel**: low-pass, high-pass, “Tame 2–5k”, compress, fades, max length, pitch, trim silence and a normalized peak level. Saved per sound and used for playback and every export.
+- **Level & harshness readout**: live meter, peak, average loudness, length and energy above 2 kHz.
+- **Repeat test**: plays the sound many times with random pitch/volume, like a game would.
+- **Sound Board**: keep sounds from any synth, compare them, run a 30-second game session test and export them all as WAVs.
+- **Ear-safe export**: nothing exported peaks above −1 dBFS.
+
+`standalone/Bfxr-Plus.html` is a single self-contained build: open it in any browser. Rebuild with `node compile.js` (output in `bin/`).
+
 ## About
 [Bfxr2](https://www.bfxr.net/) a tool for making sound effects for games, a rewrite/refresh of the flash tool Bfxr in javascript.
 
