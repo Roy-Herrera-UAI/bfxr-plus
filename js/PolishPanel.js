@@ -49,23 +49,29 @@ function format_value(v, min, max) {
     return (+v.toFixed(value_decimals(min, max))).toString();
 }
 
-/* Make a number box that edits a value directly. on_commit(value) runs on Enter/blur. */
-function make_value_box(min, max, value, on_commit, tooltip) {
+/*
+ * Make a number box that edits a value directly. on_commit(value) runs on Enter/blur.
+ * `limits` ([lo, hi]) lets typed values go past the min–max range of a slider.
+ */
+function make_value_box(min, max, value, on_commit, tooltip, limits = [min, max]) {
+    const [lo, hi] = limits;
+    const show = v => format_value(v, min, max);
     const box = document.createElement("input");
     box.type = "number";
     box.className = "value_box";
-    box.min = min;
-    box.max = max;
+    box.min = lo;
+    box.max = hi;
     box.step = "any";
     box.value = format_value(value, min, max);
-    box.title = (tooltip ? tooltip + "\n" : "") + "Type a value (" + format_value(min, min, max) + " to " + format_value(max, min, max) + ") and press Enter. Arrow keys nudge it.";
+    box.title = (tooltip ? tooltip + "\n" : "") + "Type a value (" + show(lo) + " to " + show(hi) + ") and press Enter. Arrow keys nudge it." +
+        (lo < min || hi > max ? " The slider only covers " + show(min) + " to " + show(max) + "." : "");
     box.dataset.min = min;
     box.dataset.max = max;
     const commit = () => {
         const raw = box.value.trim().replace(",", ".");
         const v = parseFloat(raw);
         if (!Number.isFinite(v)) return;
-        const clamped = Math.clamp(v, min, max);
+        const clamped = Math.clamp(v, lo, hi);
         box.value = format_value(clamped, min, max);
         on_commit(clamped);
     };
@@ -79,7 +85,7 @@ function make_value_box(min, max, value, on_commit, tooltip) {
             const stepv = (max - min) / 100 * big;
             const cur = parseFloat(box.value);
             const base = Number.isFinite(cur) ? cur : min;
-            box.value = format_value(Math.clamp(base + (e.key === "ArrowUp" ? stepv : -stepv), min, max), min, max);
+            box.value = format_value(Math.clamp(base + (e.key === "ArrowUp" ? stepv : -stepv), lo, hi), min, max);
             commit();
         }
     });
@@ -211,14 +217,15 @@ Object.assign(Tab.prototype, {
         head.appendChild(reset);
         panel.appendChild(head);
 
-        const table = document.createElement("table");
-        table.className = "polish_table";
-        panel.appendChild(table);
-
-        const order = ["level", "lowpass", "tame", "highpass", "compress", "fadeIn", "fadeOut", "maxLength", "pitch"];
-        for (const key of order) {
+        const add_table = () => {
+            const t = document.createElement("table");
+            t.className = "polish_table";
+            panel.appendChild(t);
+            return t;
+        };
+        const add_slider = (table, key) => {
             const f = Polish.FIELDS.find(x => x[0] === key);
-            const [, label, min, max, step, unit, tip] = f;
+            const [, label, min, max, step, unit, tip, lo, hi] = f;
             const row = table.insertRow();
             row.title = tip;
             const lc = row.insertCell();
@@ -236,7 +243,7 @@ Object.assign(Tab.prototype, {
             sc.appendChild(range);
             const vc = row.insertCell();
             vc.className = "polish_value_cell";
-            const box = make_value_box(min, max, Polish.DEFAULTS[key], v => this.set_polish({[key]: v}), tip);
+            const box = make_value_box(min, max, Polish.DEFAULTS[key], v => this.set_polish({[key]: v}), tip, [lo, hi]);
             vc.appendChild(box);
             const uc = row.insertCell();
             uc.className = "polish_unit";
@@ -251,7 +258,10 @@ Object.assign(Tab.prototype, {
             range.addEventListener("change", () => this.set_polish({[key]: to_value()}));
             range.addEventListener("keydown", e => e.stopPropagation());
             this.polish_inputs[key] = {range, box, log, min, max};
-        }
+        };
+
+        const table = add_table();
+        for (const key of ["level", "lowpass", "tame", "highpass", "compress", "maxLength", "pitch"]) add_slider(table, key);
 
         const mode_row = table.insertRow();
         mode_row.title = "Speed: like playing a tape faster or slower, so higher is also shorter. Cleanest.\nKeep length: only the pitch moves. Can blur sharp attacks or add warble, mostly on large shifts and noisy sounds.";
@@ -285,6 +295,14 @@ Object.assign(Tab.prototype, {
         mk_check("normalize", "Normalize", "On: Level sets where the loudest peak lands, so every sound has a predictable loudness (the Sound Volume slider is then overridden). Off: Level is plain gain.");
         mk_check("trim", "Trim silence", "Remove silence at the start and end. Silence at the start delays the sound in your game.");
         panel.appendChild(checks);
+
+        const dh = document.createElement("div");
+        dh.className = "polish_section";
+        dh.textContent = "De-pop";
+        dh.title = "Controls for clicks and pops: sudden jumps in level at the start, middle or end of a sound.";
+        panel.appendChild(dh);
+        const depop = add_table();
+        for (const key of ["soften", "fadeIn", "fadeOut"]) add_slider(depop, key);
 
         const apply_all = this.add_button(this.name + "_polish_all", "Use on all sounds in tab", this.apply_polish_to_all.bind(this), "Copy these Polish settings to every sound in this tab. New sounds in any generator already start with the last settings you used.");
         apply_all.classList.add("wide_button");
@@ -337,10 +355,10 @@ Object.assign(Tab.prototype, {
         rt.className = "polish_table repeat_table";
         panel.appendChild(rt);
         const rfields = [
-            ["count", "Times", 2, 50, "×", "How many times to play."],
-            ["interval", "Every", 60, 2000, "ms", "Time between plays."],
-            ["pitch", "Pitch ±", 0, 25, "%", "Random pitch change per play. 5–10% stops sounds feeling robotic."],
-            ["volume", "Vol −", 0, 12, "dB", "Random volume drop per play (never louder than the sound itself)."]
+            ["count", "Times", 2, 1000, "×", "How many times to play."],
+            ["interval", "Every", 10, 60000, "ms", "Time between plays."],
+            ["pitch", "Pitch ±", 0, 90, "%", "Random pitch change per play. 5–10% stops sounds feeling robotic."],
+            ["volume", "Vol −", 0, 60, "dB", "Random volume drop per play (never louder than the sound itself)."]
         ];
         this.repeat_inputs = {};
         let row = null;
@@ -395,7 +413,8 @@ Object.assign(Tab.prototype, {
 
     update_polish_ui() {
         if (!this.polish_inputs) return;
-        const s = this.current_polish();
+        // Normalized: sounds saved before a field existed don't have it.
+        const s = Polish.normalize_settings(this.current_polish());
         if (this.polish_lock_box) this.polish_lock_box.checked = PolishShared.locked();
         for (const key in this.polish_inputs) {
             const inp = this.polish_inputs[key];

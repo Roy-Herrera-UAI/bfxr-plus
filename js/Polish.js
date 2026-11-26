@@ -14,6 +14,7 @@ class Polish {
         lowpass: 20000,    // Hz, 20000 = off
         tame: 0,           // dB cut around 3.5 kHz
         compress: 0,       // 0..100 %
+        soften: 0,         // ms a sudden hit takes to reach full level, 0 = off
         fadeIn: 0,         // ms
         fadeOut: 0,        // ms
         maxLength: 0,      // ms, 0 = off
@@ -28,17 +29,19 @@ class Polish {
     // [value, label]
     static PITCH_MODES = [["speed", "Speed (changes length)"], ["length", "Keep length"]];
 
-    // [key, label, min, max, step, unit, tooltip]
+    // [key, label, min, max, step, unit, tooltip, typedMin, typedMax]
+    // min/max are the slider's range; a typed value may go on to typedMin/typedMax.
     static FIELDS = [
-        ["pitch", "Pitch", -12, 12, 0.1, "st", "Shift pitch in semitones. Lower pitch usually sounds softer. Pitch mode sets whether the length changes too."],
-        ["lowpass", "Low-pass", 500, 20000, 10, "Hz", "Cut everything above this frequency. Lower it to soften harsh, fizzy sounds. 20000 = off."],
-        ["highpass", "High-pass", 20, 2000, 5, "Hz", "Cut everything below this frequency. Removes rumble and muddiness. 20 = off."],
-        ["tame", "Tame 2–5k", -15, 0, 0.5, "dB", "Cut the 2–5 kHz band where ears are most sensitive. The main anti-fatigue control. 0 = off."],
-        ["compress", "Compress", 0, 100, 1, "%", "Even out sharp peaks so the sound is less spiky. 0 = off."],
-        ["fadeIn", "Fade in", 0, 200, 1, "ms", "Soften the start. 2–5 ms removes clicks."],
-        ["fadeOut", "Fade out", 0, 1000, 1, "ms", "Soften the end."],
-        ["maxLength", "Max length", 0, 3000, 5, "ms", "Cut the sound to this length (with a short fade). Short sounds tire ears less. 0 = off."],
-        ["level", "Level", -30, 0, 0.5, "dB", "With Normalize on: the loudest peak lands here (−6 dB is a good start, −12 to −18 for frequent sounds). With Normalize off: plain gain."]
+        ["pitch", "Pitch", -12, 12, 0.1, "st", "Shift pitch in semitones. Lower pitch usually sounds softer. Pitch mode sets whether the length changes too.", -48, 48],
+        ["lowpass", "Low-pass", 500, 20000, 10, "Hz", "Cut everything above this frequency. Lower it to soften harsh, fizzy sounds. 20000 = off.", 20, 20000],
+        ["highpass", "High-pass", 20, 2000, 5, "Hz", "Cut everything below this frequency. Removes rumble and muddiness. 20 = off.", 20, 20000],
+        ["tame", "Tame 2–5k", -15, 0, 0.5, "dB", "Cut the 2–5 kHz band where ears are most sensitive. The main anti-fatigue control. 0 = off.", -60, 0],
+        ["compress", "Compress", 0, 100, 1, "%", "Even out sharp peaks so the sound is less spiky. 0 = off.", 0, 400],
+        ["soften", "Soften hits", 0, 30, 0.5, "ms", "Ramp up every sudden jump in level, at the start or mid-sound, over about this long. Try 2–8 ms; higher takes the punch out of impacts. 0 = off.", 0, 60000],
+        ["fadeIn", "Fade in", 0, 200, 1, "ms", "Soften the start. 2–5 ms removes clicks.", 0, 60000],
+        ["fadeOut", "Fade out", 0, 1000, 1, "ms", "Soften the end.", 0, 60000],
+        ["maxLength", "Max length", 0, 3000, 5, "ms", "Cut the sound to this length (with a short fade). Short sounds tire ears less. 0 = off.", 0, 60000],
+        ["level", "Level", -30, 0, 0.5, "dB", "With Normalize on: the loudest peak lands here (−6 dB is a good start, −12 to −18 for frequent sounds). With Normalize off: plain gain.", -90, 40]
     ];
 
     static normalize_settings(s) {
@@ -52,9 +55,8 @@ class Polish {
             }
         }
         for (const f of Polish.FIELDS) {
-            out[f[0]] = Math.clamp(out[f[0]], f[2], f[3]);
+            out[f[0]] = Math.clamp(out[f[0]], f[7], f[8]);
         }
-        if (out.highpass < 20) out.highpass = 20;
         return out;
     }
 
@@ -76,7 +78,7 @@ class Polish {
     static is_neutral(s) {
         s = Polish.normalize_settings(s);
         return s.pitch === 0 && s.highpass <= 20 && s.lowpass >= 20000 && s.tame === 0 &&
-            s.compress === 0 && s.fadeIn === 0 && s.fadeOut === 0 && s.maxLength === 0 && !s.trim;
+            s.compress === 0 && s.soften === 0 && s.fadeIn === 0 && s.fadeOut === 0 && s.maxLength === 0 && !s.trim;
     }
 
     /* ---------- DSP helpers ---------- */
@@ -166,6 +168,32 @@ class Polish {
         return out;
     }
 
+    /*
+     * Limit how fast the level can rise: from silence to the loudest peak takes
+     * `ms`. Falls and slower swells pass untouched. The level is the largest
+     * sample of the last 15 ms, so cycles of a low tone don't count as new hits.
+     */
+    static soften(buf, ms, sr) {
+        const out = new Float32Array(buf.length);
+        const rise = Polish.peak(buf) / Math.max(1, ms / 1000 * sr);
+        const hold = Math.round(0.015 * sr);
+        const recent = new Int32Array(buf.length); // indices of falling maxima
+        let head = 0, tail = 0, allowed = 0;
+        for (let i = 0; i < buf.length; i++) {
+            const v = Math.abs(buf[i]);
+            while (tail > head && Math.abs(buf[recent[tail - 1]]) <= v) tail--;
+            recent[tail++] = i;
+            if (recent[head] <= i - hold) head++;
+            const level = Math.abs(buf[recent[head]]);
+            if (level === 0) { allowed = 0; continue; }
+            // Silent samples don't use up the ramp.
+            if (v > 0) allowed += rise;
+            if (allowed > level) allowed = level;
+            out[i] = buf[i] * (allowed / level);
+        }
+        return out;
+    }
+
     static peak(buf) {
         let p = 0;
         for (let i = 0; i < buf.length; i++) {
@@ -219,6 +247,9 @@ class Polish {
             const n = Math.round(s.maxLength / 1000 * sr);
             if (n < buf.length) { buf = buf.slice(0, Math.max(1, n)); autoFade = Math.round(0.005 * sr); }
         }
+
+        // After the compressor and the cuts, so it also catches what they leave.
+        if (s.soften > 0) buf = Polish.soften(buf, s.soften, sr);
 
         const fin = Math.min(buf.length, Math.round(s.fadeIn / 1000 * sr));
         for (let i = 0; i < fin; i++) buf[i] *= Math.sin(0.5 * Math.PI * i / fin);
