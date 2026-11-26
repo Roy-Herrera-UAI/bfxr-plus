@@ -10,8 +10,7 @@ Two scales are in play here, though as of 2026-07-25 they coincide.
 SCORE_THRESHOLD was calibrated on 2026-07-22 against the contour-feature
 ("legacy") objective, before the sound-level structure_pitch term
 (structure.py) existed. That term later shipped default-on, then failed its
-2026-07-25 human listen gate (docs/superpowers/plans/
-2026-07-24-gate-a-results.md §7): on these fixtures it saturates at its cap
+2026-07-25 human listen gate: on these fixtures it saturates at its cap
 for every candidate the search can reach, so it added no gradient, only
 reshuffled which candidates survive early screening (search-trajectory
 noise, not systematic bias — measured across 32 real targets, roughly as

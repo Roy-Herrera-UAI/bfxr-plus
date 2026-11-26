@@ -1,7 +1,5 @@
 """Headroom probe: does search, the match objective, or synth reachability cap
 the hard slice?
-
-Design: docs/superpowers/specs/2026-07-25-headroom-probe-design.md
 """
 
 from __future__ import annotations

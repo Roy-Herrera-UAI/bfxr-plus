@@ -74,8 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--structure-objective", action="store_true",
                    help="enable the sound-level pitch-structure term "
                         "(off by default since it failed the 2026-07-25 "
-                        "listen gate; for A/B comparison, see "
-                        "docs/superpowers/plans/2026-07-24-gate-a-results.md §7)")
+                        "listen gate; for A/B comparison)")
     return p
 
 

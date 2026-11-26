@@ -120,6 +120,12 @@ input.polish_range {
     cursor: pointer;
 }
 
+select.polish_select {
+    width: 100%;
+    font: inherit;
+    font-size: 12px;
+}
+
 .polish_checks {
     display: flex;
     gap: 10px;

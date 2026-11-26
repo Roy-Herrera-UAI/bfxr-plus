@@ -1,7 +1,4 @@
-"""Inference-time Adam refine of predicted unit through frozen SurrogateSynth.
-
-    See docs/superpowers/specs/2026-07-25-inverse-model-test-time-refine-design.md
-"""
+"""Inference-time Adam refine of predicted unit through frozen SurrogateSynth."""
 from __future__ import annotations
 
 import numpy as np

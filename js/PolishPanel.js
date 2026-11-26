@@ -5,7 +5,7 @@
  * These extend Tab so every synth gets them with no per-synth code.
  */
 
-const POLISH_LAST_KEY = "polish_last";
+const POLISH_SHARED_KEY = "polish_shared";
 const POLISH_UI_KEY = "polish_ui";
 
 function polish_load_json(key, fallback) {
@@ -17,6 +17,27 @@ function polish_load_json(key, fallback) {
 function polish_save_json(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
 }
+
+/*
+ * Polish carried between generators. `settings` are the last ones used in any
+ * tab, and new sounds start with them. While `locked`, every sound plays and
+ * exports with them; each sound's own Polish is kept for when it is unlocked.
+ */
+const PolishShared = {
+    _state: null,
+    state() {
+        if (!this._state) {
+            const saved = polish_load_json(POLISH_SHARED_KEY, {});
+            this._state = {settings: Polish.normalize_settings(saved.settings), locked: !!saved.locked};
+        }
+        return this._state;
+    },
+    locked() { return this.state().locked; },
+    copy() { return Object.assign({}, this.state().settings); },
+    set(settings) { this.state().settings = Polish.normalize_settings(settings); this.save(); },
+    set_locked(on) { this.state().locked = !!on; this.save(); },
+    save() { polish_save_json(POLISH_SHARED_KEY, this.state()); }
+};
 
 // Decimal places that suit a range: 0–1 → 3, 0–10 → 2, 0–100 → 1 ...
 function value_decimals(min, max) {
@@ -71,8 +92,6 @@ Object.assign(Tab.prototype, {
     /* ---------- polish state ---------- */
 
     init_polish() {
-        const all = polish_load_json(POLISH_LAST_KEY, {});
-        this.last_polish = Polish.normalize_settings(all[this.name]);
         const ui = polish_load_json(POLISH_UI_KEY, {});
         this.repeat_settings = Object.assign({count: 10, interval: 300, pitch: 6, volume: 2}, ui.repeat || {});
         this._polish_override = null;
@@ -94,20 +113,29 @@ Object.assign(Tab.prototype, {
 
     current_polish() {
         const file = this.files[this.selected_file_index];
-        if (!file) return Polish.normalize_settings(this.last_polish);
-        if (!file[3] || typeof file[3] !== "object") file[3] = Polish.normalize_settings(this.last_polish);
+        if (file && (!file[3] || typeof file[3] !== "object")) file[3] = PolishShared.copy();
+        if (!file || PolishShared.locked()) return PolishShared.copy();
         return file[3];
+    },
+
+    // The Polish a given sound in this tab plays and exports with.
+    polish_for(file) {
+        if (PolishShared.locked()) return PolishShared.copy();
+        return Polish.normalize_settings(file[3] || PolishShared.copy());
+    },
+
+    // Cached audio in these tabs is stale; it is re-rendered when next needed.
+    invalidate_polish() {
+        const stale = PolishShared.locked() && typeof tabs !== "undefined" ? tabs : [this];
+        for (const tab of stale) tab.synth.sound_params = null;
     },
 
     set_polish(changes, replay = true) {
         const next = Polish.normalize_settings(Object.assign({}, this.current_polish(), changes));
         const file = this.files[this.selected_file_index];
-        if (file) file[3] = next;
-        this.last_polish = Object.assign({}, next);
-        const all = polish_load_json(POLISH_LAST_KEY, {});
-        all[this.name] = this.last_polish;
-        polish_save_json(POLISH_LAST_KEY, all);
-        this.synth.sound_params = null;
+        PolishShared.set(next);
+        if (file && !PolishShared.locked()) file[3] = next;
+        this.invalidate_polish();
         this.update_polish_ui();
         if (this.selected_file_index >= 0 && replay) {
             if (this.play_on_change) this.play_sound();
@@ -119,9 +147,47 @@ Object.assign(Tab.prototype, {
     apply_polish_to_all() {
         const s = Object.assign({}, this.current_polish());
         for (const f of this.files) f[3] = Object.assign({}, s);
-        this.synth.sound_params = null;
+        this.invalidate_polish();
         SaveLoad.save_all_collections();
         this.flash_note("Applied to all " + this.files.length + " sounds in this tab.");
+    },
+
+    set_polish_lock(on) {
+        // Locking takes over what is on screen now.
+        if (on) PolishShared.set(this.current_polish());
+        PolishShared.set_locked(on);
+        const all = typeof tabs !== "undefined" ? tabs : [this];
+        for (const tab of all) tab.synth.sound_params = null;
+        this.update_polish_ui();
+        if (this.selected_file_index >= 0) {
+            this.synth.generate_sound();
+            this.redraw_waveform();
+        }
+    },
+
+    /* ---------- polish preset files ---------- */
+
+    save_polish_preset() {
+        const file = this.files[this.selected_file_index];
+        const name = (file ? file[0] : "polish") + ".bfxpolish";
+        FileSaver.save(name, new Blob([Polish.preset_string(this.current_polish())]));
+    },
+
+    load_polish_preset(text) {
+        const settings = Polish.parse_preset(text);
+        if (!settings) { this.flash_note("That file isn't a Polish preset."); return; }
+        this.set_polish(settings);
+        this.flash_note("Polish preset loaded.");
+    },
+
+    open_polish_preset() {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".bfxpolish";
+        input.addEventListener("change", () => {
+            if (input.files[0]) input.files[0].text().then(text => this.load_polish_preset(text));
+        });
+        input.click();
     },
 
     /* ---------- polish panel UI ---------- */
@@ -187,6 +253,22 @@ Object.assign(Tab.prototype, {
             this.polish_inputs[key] = {range, box, log, min, max};
         }
 
+        const mode_row = table.insertRow();
+        mode_row.title = "Speed: like playing a tape faster or slower, so higher is also shorter. Cleanest.\nKeep length: only the pitch moves. Can blur sharp attacks or add warble, mostly on large shifts and noisy sounds.";
+        const mode_label = mode_row.insertCell();
+        mode_label.className = "polish_label";
+        mode_label.textContent = "Pitch mode";
+        const mode_cell = mode_row.insertCell();
+        mode_cell.colSpan = 3;
+        const mode = document.createElement("select");
+        mode.className = "polish_select";
+        mode.setAttribute("aria-label", "Pitch mode");
+        for (const [value, text] of Polish.PITCH_MODES) mode.add(new Option(text, value));
+        mode.addEventListener("change", () => this.set_polish({pitchMode: mode.value}));
+        mode.addEventListener("keydown", e => e.stopPropagation());
+        mode_cell.appendChild(mode);
+        this.polish_inputs.pitchMode = {select: mode};
+
         const checks = document.createElement("div");
         checks.className = "polish_checks";
         const mk_check = (key, text, tip) => {
@@ -204,9 +286,28 @@ Object.assign(Tab.prototype, {
         mk_check("trim", "Trim silence", "Remove silence at the start and end. Silence at the start delays the sound in your game.");
         panel.appendChild(checks);
 
-        const apply_all = this.add_button(this.name + "_polish_all", "Use on all sounds in tab", this.apply_polish_to_all.bind(this), "Copy these Polish settings to every sound in this tab. New sounds already start with the last settings you used.");
+        const apply_all = this.add_button(this.name + "_polish_all", "Use on all sounds in tab", this.apply_polish_to_all.bind(this), "Copy these Polish settings to every sound in this tab. New sounds in any generator already start with the last settings you used.");
         apply_all.classList.add("wide_button");
         panel.appendChild(apply_all);
+
+        const lock = document.createElement("label");
+        lock.title = "On: every sound in every generator plays and exports with these settings. Each sound's own Polish is kept and comes back when you turn this off.";
+        const lock_box = document.createElement("input");
+        lock_box.type = "checkbox";
+        lock_box.className = "normie_checkbox";
+        lock_box.addEventListener("change", () => this.set_polish_lock(lock_box.checked));
+        lock.append(lock_box, document.createTextNode("Same for all sounds"));
+        const lock_row = document.createElement("div");
+        lock_row.className = "polish_checks";
+        lock_row.appendChild(lock);
+        panel.appendChild(lock_row);
+        this.polish_lock_box = lock_box;
+
+        const presets = document.createElement("div");
+        presets.className = "polish_buttons";
+        presets.appendChild(this.add_button(this.name + "_polish_save", "Save preset", () => this.save_polish_preset(), "Save these Polish settings on their own as a .bfxpolish file."));
+        presets.appendChild(this.add_button(this.name + "_polish_load", "Load preset", () => this.open_polish_preset(), "Apply the settings from a .bfxpolish file."));
+        panel.appendChild(presets);
 
         /* meter + stats */
         const mh = document.createElement("div");
@@ -295,9 +396,11 @@ Object.assign(Tab.prototype, {
     update_polish_ui() {
         if (!this.polish_inputs) return;
         const s = this.current_polish();
+        if (this.polish_lock_box) this.polish_lock_box.checked = PolishShared.locked();
         for (const key in this.polish_inputs) {
             const inp = this.polish_inputs[key];
             if (inp.check) { inp.check.checked = !!s[key]; continue; }
+            if (inp.select) { inp.select.value = s[key]; continue; }
             if (document.activeElement !== inp.box) inp.box.value = format_value(s[key], inp.min, inp.max);
             inp.range.value = inp.log ? Math.log(s[key]) : s[key];
         }

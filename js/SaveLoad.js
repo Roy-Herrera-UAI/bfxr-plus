@@ -147,7 +147,10 @@ class SaveLoad {
             return;
         }
         tab.set_active_tab();
-        tab.create_new_sound_from_params(file_name,params,true);
+        tab.create_new_sound_from_params(file_name,params,true,data.polish);
+        if (data.polish && typeof PolishShared !== 'undefined' && PolishShared.locked()) {
+            tab.flash_note("“Same for all sounds” is on, so the file's own Polish isn't playing.");
+        }
     }
 
     static load_serialized_collection(str){

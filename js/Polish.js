@@ -9,6 +9,7 @@ class Polish {
 
     static DEFAULTS = {
         pitch: 0,          // semitones
+        pitchMode: "speed", // "speed" changes length with pitch, "length" keeps it
         highpass: 20,      // Hz, 20 = off
         lowpass: 20000,    // Hz, 20000 = off
         tame: 0,           // dB cut around 3.5 kHz
@@ -24,9 +25,12 @@ class Polish {
     // Hard ceiling for everything that leaves the app (dBFS).
     static CEILING_DB = -1;
 
+    // [value, label]
+    static PITCH_MODES = [["speed", "Speed (changes length)"], ["length", "Keep length"]];
+
     // [key, label, min, max, step, unit, tooltip]
     static FIELDS = [
-        ["pitch", "Pitch", -12, 12, 0.1, "st", "Shift pitch in semitones. Lower pitch usually sounds softer. Also changes length."],
+        ["pitch", "Pitch", -12, 12, 0.1, "st", "Shift pitch in semitones. Lower pitch usually sounds softer. Pitch mode sets whether the length changes too."],
         ["lowpass", "Low-pass", 500, 20000, 10, "Hz", "Cut everything above this frequency. Lower it to soften harsh, fizzy sounds. 20000 = off."],
         ["highpass", "High-pass", 20, 2000, 5, "Hz", "Cut everything below this frequency. Removes rumble and muddiness. 20 = off."],
         ["tame", "Tame 2–5k", -15, 0, 0.5, "dB", "Cut the 2–5 kHz band where ears are most sensitive. The main anti-fatigue control. 0 = off."],
@@ -43,6 +47,7 @@ class Polish {
             for (const key in Polish.DEFAULTS) {
                 if (!(key in s)) continue;
                 if (typeof Polish.DEFAULTS[key] === "boolean") out[key] = !!s[key];
+                else if (key === "pitchMode") { if (Polish.PITCH_MODES.some(m => m[0] === s[key])) out[key] = s[key]; }
                 else if (Number.isFinite(+s[key])) out[key] = +s[key];
             }
         }
@@ -51,6 +56,21 @@ class Polish {
         }
         if (out.highpass < 20) out.highpass = 20;
         return out;
+    }
+
+    /* ---------- preset files (.bfxpolish) ---------- */
+
+    static preset_string(s) {
+        return JSON.stringify({type: "bfxr_polish", version: 1, polish: Polish.normalize_settings(s)}, null, 2);
+    }
+
+    // The settings in a preset file, or null if the text isn't one.
+    static parse_preset(text) {
+        try {
+            const data = JSON.parse(text);
+            if (!data || data.type !== "bfxr_polish" || !data.polish || typeof data.polish !== "object") return null;
+            return Polish.normalize_settings(data.polish);
+        } catch (e) { return null; }
     }
 
     static is_neutral(s) {
@@ -113,6 +133,39 @@ class Polish {
         return out;
     }
 
+    /*
+     * Change length without changing pitch (WSOLA): overlap-add short windows,
+     * nudging each one to where it best continues the one before it.
+     */
+    static stretch(buf, length, size = 1024, search = 384) {
+        const hop = size / 2, out = new Float32Array(length);
+        const last = Math.max(0, buf.length - hop);
+        let from = 0;
+        for (let at = 0; at < length; at += hop) {
+            if (at > 0) {
+                const ideal = Math.min(last, Math.round(at * buf.length / length));
+                const next = from + hop; // what would follow the previous window
+                let best = -Infinity;
+                for (let p = Math.max(0, ideal - search); p <= Math.min(last, ideal + search); p++) {
+                    let dot = 0, energy = 0;
+                    for (let i = 0; i < hop; i += 2) {
+                        const v = buf[p + i] || 0;
+                        dot += v * (buf[next + i] || 0);
+                        energy += v * v;
+                    }
+                    const score = dot / Math.sqrt(energy + 1e-9);
+                    if (score > best) { best = score; from = p; }
+                }
+            }
+            for (let i = 0; i < size && at + i < length; i++) {
+                // The first window starts at full level so the attack survives.
+                const w = at === 0 && i < hop ? 1 : 0.5 - 0.5 * Math.cos(2 * Math.PI * i / size);
+                out[at + i] += w * (buf[from + i] || 0);
+            }
+        }
+        return out;
+    }
+
     static peak(buf) {
         let p = 0;
         for (let i = 0; i < buf.length; i++) {
@@ -129,7 +182,10 @@ class Polish {
         let buf = new Float32Array(input.length);
         for (let i = 0; i < input.length; i++) buf[i] = Number.isFinite(input[i]) ? input[i] : 0;
 
-        if (s.pitch !== 0) buf = Polish.resample(buf, Math.pow(2, s.pitch / 12));
+        if (s.pitch !== 0) {
+            const shifted = Polish.resample(buf, Math.pow(2, s.pitch / 12));
+            buf = s.pitchMode === "length" ? Polish.stretch(shifted, buf.length) : shifted;
+        }
         if (s.highpass > 20) buf = Polish.run_biquad(buf, Polish.biquad("highpass", s.highpass, sr));
         if (s.lowpass < 20000) buf = Polish.run_biquad(buf, Polish.biquad("lowpass", s.lowpass, sr));
         if (s.tame < 0) buf = Polish.run_biquad(buf, Polish.biquad("peaking", 3500, sr, 0.8, s.tame));

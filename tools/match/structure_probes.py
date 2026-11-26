@@ -21,8 +21,7 @@ Structure families use sustainTime=0.6 (~71 frames): at sustainTime=0.3 (22
 frames) the note detector misses the middle note of a 3-note arpeggio.
 
 FeatureWeights.structure_pitch now defaults to 0.0 — the term failed its
-2026-07-25 human listen gate (docs/superpowers/plans/
-2026-07-24-gate-a-results.md §7) and ships disabled. This suite builds its
+2026-07-25 human listen gate and ships disabled. This suite builds its
 own objective with structure_pitch explicitly enabled so it keeps measuring
 the term's capability in isolation, independent of the shipping default; a
 future redesign needs this harness (and the negative result) to stay

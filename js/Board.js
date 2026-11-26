@@ -229,16 +229,17 @@ class Board {
         Board.stop_all();
         Board.dialog.close();
         tab.set_active_tab();
-        tab.last_polish = Polish.normalize_settings(item.polish);
+        PolishShared.set(item.polish);
+        tab.invalidate_polish();
         const existing = tab.files.findIndex(f => f[0] === item.name);
         if (existing >= 0 && JSON.stringify(JSON.parse(tab.files[existing][1])) === JSON.stringify(item.params)) {
-            tab.files[existing][3] = Object.assign({}, tab.last_polish);
+            tab.files[existing][3] = PolishShared.copy();
             tab.set_selected_file(item.name);
             tab.synth.sound_params = null;
             tab.update_ui();
             tab.play_sound();
         } else {
-            tab.create_new_sound_from_params(item.name, item.params, true);
+            tab.create_new_sound_from_params(item.name, item.params, true, item.polish);
         }
         tab.update_polish_ui();
         tab.flash_note("Editing “" + item.name + "”. Press ★ Add to Board to update it.");

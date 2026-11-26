@@ -255,13 +255,13 @@ class Tab {
             var export_all_button = this.add_button("export_all", "Export All", this.export_all_button_clicked.bind(this), "Generate all sounds as WAV files and download them as a single zip file.");
             right_panel_button_list.appendChild(export_all_button);
 
-            var save_bfxr_button = this.add_button("save_bfxr", "<u>S</u>ave .bfxr", this.save_bfxr_button_clicked.bind(this), "Save the current sound as a .bfxr file. [CTRL+S]");
+            var save_bfxr_button = this.add_button("save_bfxr", "<u>S</u>ave .bfxrp", this.save_bfxr_button_clicked.bind(this), "Save the current sound and its Polish settings as a .bfxrp (Bfxr Plus) file. [CTRL+S]");
             right_panel_button_list.appendChild(save_bfxr_button);
 
             var save_bfxrcol_button = this.add_button("save_bfxrcol", "Save .bcol", this.save_bfxrcol_button_clicked.bind(this), "Save the collection of all sounds in all tabs as a .bcol file.");
             right_panel_button_list.appendChild(save_bfxrcol_button);
 
-            var open_data_button = this.add_button("open_data", "<u>O</u>pen Data", this.open_data_button_clicked.bind(this), "Load the current sound from a .bfxr/.bcol file on your computer. [CTRL+O]");
+            var open_data_button = this.add_button("open_data", "<u>O</u>pen Data", this.open_data_button_clicked.bind(this), "Load the current sound from a .bfxrp/.bfxr/.bcol file, or apply a .bfxpolish preset, on your computer. [CTRL+O]");
             right_panel_button_list.appendChild(open_data_button);
 
             var copy_button = this.add_button("copy", "<u>C</u>opy", this.copy_button_clicked.bind(this), "Copy the current sound [CTRL+C]");
@@ -1004,7 +1004,7 @@ class Tab {
         this.create_new_sound_from_params(template_name, params);
     }
 
-    create_new_sound_from_params(template_name, params,forcecreate=false) {
+    create_new_sound_from_params(template_name, params,forcecreate=false,polish=null) {
         this.synth.apply_params(params);
         if (this.create_new_sound||this.files.length == 0||this.selected_file_index===-1||forcecreate) {
             this.current_params = params;
@@ -1015,6 +1015,8 @@ class Tab {
             this.current_params = params;
             this.files[this.selected_file_index][1] = JSON.stringify(params);
         }
+        // Set before playing, or the sound would pick up the tab's last Polish.
+        if (polish) this.files[this.selected_file_index][3] = Polish.normalize_settings(polish);
         if (this.play_on_change){
             this.play_sound();
         } else {
@@ -1058,6 +1060,7 @@ class Tab {
         file_jstor_json.version = this.synth.version;
         file_jstor_json.file_name = file_name;
         file_jstor_json.params = file_jstor_json_dat;
+        if (this.current_polish) file_jstor_json.polish = this.current_polish();
 
         var file_jstor_json_string = JSON.stringify(file_jstor_json,null,2);
         return file_jstor_json_string;
@@ -1192,7 +1195,7 @@ class Tab {
                 let params = JSON.parse(file[1]);
 
                 tab.synth.apply_params(params);
-                if (typeof Polish !== 'undefined') tab._polish_override = Polish.normalize_settings(file[3] || tab.last_polish);
+                if (tab.polish_for) tab._polish_override = tab.polish_for(file);
                 tab.synth.generate_sound();
                 //pause a bit
                 await new Promise(resolve => setTimeout(resolve, 10));
@@ -1228,9 +1231,9 @@ class Tab {
 
     save_bfxr_button_clicked() {
         console.log("Save bfxr button clicked");
-        //save current params as bfxr        
+        //save current params and Polish as bfxrp
         var file_jstor_json_string = this.serialize_params();
-        var file_name = this.files[this.selected_file_index][0]+".bfxr";
+        var file_name = this.files[this.selected_file_index][0]+".bfxrp";
         //save file to local computer
         FileSaver.save(file_name, new Blob([file_jstor_json_string]));
     }
@@ -1244,21 +1247,23 @@ class Tab {
     open_data_button_clicked() {
         console.log("Load data button clicked");
 
-        //open file dialog, with .bfxr .bcol accepted   
+        //open file dialog, with .bfxrp .bfxr .bcol .bfxpolish accepted
         var file_input = document.createElement("input");
         file_input.type = "file";
-        file_input.accept = ".bfxr,.bcol";
+        file_input.accept = ".bfxrp,.bfxr,.bcol,.bfxpolish";
         file_input.multiple = false;
         file_input.addEventListener("change", (event) => {
             console.log("File selected: " + event.target.files[0].name);
             var file = event.target.files[0];
             var reader = new FileReader();
             reader.onload = (event) => {
-                //if extension is .bfxr
-                if (file.name.endsWith(".bfxr")){
+                //if extension is .bfxrp or .bfxr
+                if (/\.bfxrp?$/.test(file.name)){
                     SaveLoad.load_serialized_synth(event.target.result);
                 } else if (file.name.endsWith(".bcol")){
                     SaveLoad.load_serialized_collection(event.target.result);
+                } else if (file.name.endsWith(".bfxpolish")){
+                    this.load_polish_preset(event.target.result);
                 }
             };
             reader.readAsText(file);
@@ -1505,7 +1510,7 @@ class Tab {
                     break;
                 case "O":
                     if (mod_key){
-                        this.load_data_button_clicked();
+                        this.open_data_button_clicked();
                         gobbled=true;
                     } 
                     break;

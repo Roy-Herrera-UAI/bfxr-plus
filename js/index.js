@@ -112,7 +112,7 @@ function register_drop_handlers(){
     dropZone.addEventListener('drop', (e) => {
         e.preventDefault();        
         hideDropZone();
-        //either file is a single .bcol file, or a list of .bfxr files
+        //either file is a single .bcol file, or a list of .bfxrp/.bfxr files
         if (e.dataTransfer.files.length===1 && e.dataTransfer.files[0].name.endsWith('.bcol')){
             var file = e.dataTransfer.files[0];
             var reader = new FileReader();
@@ -123,7 +123,7 @@ function register_drop_handlers(){
             reader.readAsText(file);
         } else {
             for (var i=0;i<e.dataTransfer.files.length;i++){
-                if (e.dataTransfer.files[i].name.endsWith('.bfxr')){
+                if (/\.bfxrp?$/.test(e.dataTransfer.files[i].name)){
                     var file = e.dataTransfer.files[i];
                     var reader = new FileReader();
                     reader.onload = (event) => {
@@ -131,8 +131,11 @@ function register_drop_handlers(){
                         SaveLoad.save_all_collections();
                     };
                     reader.readAsText(file);
+                } else if (e.dataTransfer.files[i].name.endsWith('.bfxpolish')){
+                    // A preset applies to whatever is selected in the visible tab.
+                    e.dataTransfer.files[i].text().then(text => tabs.find(tab => tab.active).load_polish_preset(text));
                 } else {
-                    console.error("Only .bfxr and .bcol files are supported, but you dropped a file with the following name: " + e.dataTransfer.files[i].name);
+                    console.error("Only .bfxrp, .bfxr, .bcol and .bfxpolish files are supported, but you dropped a file with the following name: " + e.dataTransfer.files[i].name);
                 }
             }
         }
