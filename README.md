@@ -4,12 +4,15 @@ A fork of [Bfxr2](https://github.com/increpare/bfxr2), the browser sound-effect 
 [increpare](https://github.com/increpare), with tools for the part that comes *after* generating a sound:
 shaping it, checking it, comparing it with the rest of a game's sounds, and exporting it ready to use.
 
+**[▶ Open the live demo](https://roy-herrera-uai.github.io/bfxr-plus/)**
+
 ![Bfxr Plus with the Polish panel on the right](docs/screenshots/app.png)
 
 Plain JavaScript and Web Audio, no framework and no runtime dependencies. Everything runs locally in the browser.
 
 ## Try it
 
+- **In the browser:** [roy-herrera-uai.github.io/bfxr-plus](https://roy-herrera-uai.github.io/bfxr-plus/)
 - **Single file:** download [`standalone/Bfxr-Plus.html`](standalone/Bfxr-Plus.html) and open it in a browser. It works offline.
 - **From source:**
 
