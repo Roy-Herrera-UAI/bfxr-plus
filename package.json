@@ -1,12 +1,8 @@
 {
-  "dependencies": {
-    "clean-css": "^5.3.3",
-    "cleanjs": "^1.0.1",
-    "uglify-js": "^3.19.3"
-  },
-  "name": "bfxr2",
+  "name": "bfxr-plus",
   "version": "1.0.4",
-  "description": "sound effect generator (Bfxr.net)",
+  "description": "Bfxr2 sound effect generator with Polish after-effects, level/harshness readout and a Sound Board",
+  "private": true,
   "main": "compile.js",
   "scripts": {
     "test": "node --test tests/*.test.js",
@@ -14,7 +10,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/increpare/bfxr2.git"
+    "url": "git+https://github.com/Roy-Herrera-UAI/bfxr-plus.git"
   },
   "keywords": [
     "bfxr2",
@@ -24,10 +20,15 @@
     "effects",
     "audio"
   ],
-  "author": "increpare",
+  "author": "increpare (Bfxr2), Roy Herrera (Bfxr Plus)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/increpare/bfxr2/issues"
+    "url": "https://github.com/Roy-Herrera-UAI/bfxr-plus/issues"
   },
-  "homepage": "https://github.com/increpare/bfxr2#readme"
+  "homepage": "https://github.com/Roy-Herrera-UAI/bfxr-plus#readme",
+  "dependencies": {
+    "clean-css": "^5.3.3",
+    "cleanjs": "^1.0.1",
+    "uglify-js": "^3.19.3"
+  }
 }

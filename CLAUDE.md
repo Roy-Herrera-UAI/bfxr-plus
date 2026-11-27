@@ -2,6 +2,7 @@
 
 Personal fork of Bfxr2 (browser sound-effect synths, plain JS, no framework). One user.
 Docs are agent notes only: don't add READMEs, plans or user-facing docs unless asked.
+The exception is the public `README.md` (screenshots in `docs/screenshots/`); keep its feature list in step with the app.
 `tools/` (offline Python/C++ research tooling) has its own `tools/CLAUDE.md`.
 
 ## Commands
