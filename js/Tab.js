@@ -1477,7 +1477,7 @@ class Tab {
         this.start_playhead();
     }
 
-    // Wheel + Ctrl = horizontal zoom (around the cursor), wheel + Shift = vertical zoom,
+    // Wheel + Alt = horizontal zoom (around the cursor), wheel + Shift = vertical zoom,
     // drag = pan while zoomed in, double-click = reset.
     attach_waveform_zoom(canvas){
         this.wave_view = {start: 0, span: 1, vzoom: 1, vcenter: 0};
@@ -1491,12 +1491,14 @@ class Tab {
             if (this.synth.sound) this.redraw_waveform();
         };
         canvas.addEventListener("wheel", (event) => {
-            if (!event.ctrlKey && !event.shiftKey) return;
+            // Alt (not AltGr, which Windows reports as Ctrl+Alt) = time, Shift = height
+            var alt = event.altKey && !event.ctrlKey;
+            if (!alt && !event.shiftKey) return;
             event.preventDefault();
             var delta = event.deltaY || event.deltaX;
             if (!delta) return;
             var factor = delta < 0 ? 1.25 : 1 / 1.25;
-            if (event.ctrlKey) {
+            if (alt) {
                 var rect = canvas.getBoundingClientRect();
                 var f = rect.width > 0 ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : 0.5;
                 var anchor = view.start + f * view.span;
@@ -1538,7 +1540,7 @@ class Tab {
             window.addEventListener("mouseup", up);
             event.preventDefault();
         });
-        canvas.title = "Ctrl + mouse wheel: zoom time. Shift + mouse wheel: zoom height. Drag: move around when zoomed. Double-click: reset.";
+        canvas.title = "Alt + mouse wheel: zoom time. Shift + mouse wheel: zoom height. Drag: move around when zoomed. Double-click: reset.";
     }
 
     draw_zoom_label(context2d, canvas){
