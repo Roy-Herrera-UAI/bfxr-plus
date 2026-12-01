@@ -19,6 +19,11 @@ remove the `favicon.ico` `<link>`; replace every `img/*.svg` and `favicon.svg` r
 
 Files may be CRLF in the working tree; scripted edits must preserve it.
 
+## Live demo and untracked folders
+
+- Every merge to `main` and every push to `main` must also refresh the live demo: run `node compile.js`, rebuild `standalone/Bfxr-Plus.html`, and commit `bin/` with the change. A push touching `bin/` triggers the GitHub Pages deploy (`.github/workflows/pages.yml`).
+- Never track `saved_profiles/` or `saved_sounds/` (they are in `.gitignore`).
+
 ## Testing in the built-in browser
 
 Keep the page silent: the pane has no tab-mute tool. After every load or reload, before any playback, run via `javascript_tool`:
