@@ -19,6 +19,12 @@ remove the `favicon.ico` `<link>`; replace every `img/*.svg` and `favicon.svg` r
 
 Files may be CRLF in the working tree; scripted edits must preserve it.
 
+## Testing in the built-in browser
+
+Keep the page silent: the pane has no tab-mute tool. After every load or reload, before any playback, run via `javascript_tool`:
+`const o=AudioNode.prototype.connect; AudioNode.prototype.connect=function(d,...a){ if(d instanceof AudioDestinationNode) return d; return o.call(this,d,...a); }; try{Polish.monitor&&Polish.monitor.disconnect()}catch(e){}`
+The AudioContext clock keeps running, so the playhead still animates.
+
 ## Layout
 
 - `index.html`: script order between `SCRIPT_INCLUDES` markers is read by `compile.js`, `build-library.js` and tests.

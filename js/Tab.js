@@ -1480,9 +1480,13 @@ class Tab {
     // Wheel + Ctrl = horizontal zoom (around the cursor), wheel + Shift = vertical zoom,
     // drag = pan while zoomed in, double-click = reset.
     attach_waveform_zoom(canvas){
-        this.wave_view = {start: 0, span: 1, vzoom: 1};
+        this.wave_view = {start: 0, span: 1, vzoom: 1, vcenter: 0};
         var view = this.wave_view;
         var MAX_H = 256, MAX_V = 64;
+        var clamp_vcenter = (v) => {
+            var limit = 1 - 1 / view.vzoom;
+            return Math.max(-limit, Math.min(limit, v));
+        };
         var changed = () => {
             if (this.synth.sound) this.redraw_waveform();
         };
@@ -1499,22 +1503,31 @@ class Tab {
                 view.span = Math.max(1 / MAX_H, Math.min(1, view.span / factor));
                 view.start = Math.max(0, Math.min(1 - view.span, anchor - f * view.span));
             } else {
+                var rect2 = canvas.getBoundingClientRect();
+                var fy = rect2.height > 0 ? Math.max(0, Math.min(1, (event.clientY - rect2.top) / rect2.height)) : 0.5;
+                var amp = view.vcenter + (1 - 2 * fy) / view.vzoom;
                 view.vzoom = Math.max(1, Math.min(MAX_V, view.vzoom * factor));
+                view.vcenter = clamp_vcenter(amp - (1 - 2 * fy) / view.vzoom);
             }
             changed();
         }, {passive: false});
         canvas.addEventListener("dblclick", () => {
-            view.start = 0; view.span = 1; view.vzoom = 1;
+            view.start = 0; view.span = 1; view.vzoom = 1; view.vcenter = 0;
             changed();
         });
         canvas.addEventListener("mousedown", (event) => {
-            if (event.button !== 0 || view.span >= 1) return;
-            var last = event.clientX;
+            if (event.button !== 0 || (view.span >= 1 && view.vzoom <= 1)) return;
+            var lastX = event.clientX, lastY = event.clientY;
             var move = (e) => {
                 var rect = canvas.getBoundingClientRect();
-                if (rect.width <= 0) return;
-                view.start = Math.max(0, Math.min(1 - view.span, view.start - (e.clientX - last) / rect.width * view.span));
-                last = e.clientX;
+                if (rect.width <= 0 || rect.height <= 0) return;
+                if (view.span < 1) {
+                    view.start = Math.max(0, Math.min(1 - view.span, view.start - (e.clientX - lastX) / rect.width * view.span));
+                }
+                if (view.vzoom > 1) {
+                    view.vcenter = clamp_vcenter(view.vcenter + (e.clientY - lastY) / rect.height * 2 / view.vzoom);
+                }
+                lastX = e.clientX; lastY = e.clientY;
                 changed();
             };
             var up = () => {
@@ -1525,7 +1538,7 @@ class Tab {
             window.addEventListener("mouseup", up);
             event.preventDefault();
         });
-        canvas.title = "Ctrl + mouse wheel: zoom time. Shift + mouse wheel: zoom height. Drag: pan when zoomed. Double-click: reset.";
+        canvas.title = "Ctrl + mouse wheel: zoom time. Shift + mouse wheel: zoom height. Drag: move around when zoomed. Double-click: reset.";
     }
 
     draw_zoom_label(context2d, canvas){
