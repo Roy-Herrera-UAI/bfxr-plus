@@ -366,6 +366,8 @@ RealizedSound.prototype.play = function (loop = false) {
     this.source.loop = loop;
     this.source.connect(Polish.output_node());
     this.source.start(AUDIO_CONTEXT.currentTime);
+    this.started_at = AUDIO_CONTEXT.currentTime;
+    this.looping = loop;
     const src = this.source;
     this.source.onended = () => { try { src.disconnect(); } catch (e) {} };
     PolishMeter.wake();

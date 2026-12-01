@@ -155,6 +155,21 @@ class Tab {
         tab_page.appendChild(centre_panel);
 
         {
+            var display_canvas_container = document.createElement("div");
+            display_canvas_container.classList.add("display_canvas_container");
+            display_canvas_container.dataset.synth = this.synth.display_name || this.name;
+            // The per-synth logos are portrait art made for the old vertical box; the wide strip shows the synth name instead.
+            // wide strip above the parameters, so the time axis has room
+            centre_panel.appendChild(display_canvas_container);
+
+            var display_canvas = document.createElement("canvas");
+            display_canvas.classList.add("display_canvas");
+            display_canvas.width = "700";
+            display_canvas.height = "200";
+            display_canvas_container.appendChild(display_canvas);
+            display_canvas.id = this.name + "_waveform_canvas";
+            this.attach_waveform_zoom(display_canvas);
+
             var centre_header = document.createElement("div");
             centre_header.classList.add("centre_header");
             centre_header.style.display = "none";
@@ -185,21 +200,6 @@ class Tab {
         tab_page.appendChild(right_panel);
 
         {
-            var display_canvas_container = document.createElement("div");
-            display_canvas_container.classList.add("display_canvas_container");
-            display_canvas_container.dataset.synth = this.synth.display_name || this.name;
-            if (this.synth.canvas_bg_logo) {
-                display_canvas_container.classList.add("has_logo");
-                display_canvas_container.style.backgroundImage = `url(${this.synth.canvas_bg_logo})`;
-            }
-            right_panel.appendChild(display_canvas_container);
-
-            var display_canvas = document.createElement("canvas");
-            display_canvas.classList.add("display_canvas");
-            display_canvas.width = "113";
-            display_canvas.height = "200";
-            display_canvas_container.appendChild(display_canvas);
-            display_canvas.id = this.name + "_waveform_canvas";
 
             var play_on_change_container_div = document.createElement("div");
             right_panel.appendChild(play_on_change_container_div);
@@ -1465,7 +1465,114 @@ class Tab {
         var context2d = canvas.getContext("2d");
         //clear
         context2d.clearRect(0, 0, canvas.width, canvas.height);
-        this.synth.drawWaveform(context2d);
+        this.synth.drawWaveform(context2d, this.wave_view);
+        this.draw_zoom_label(context2d, canvas);
+
+        // keep a copy so the playhead can be animated without recomputing the waveform
+        if (!this.wave_snapshot) this.wave_snapshot = document.createElement("canvas");
+        this.wave_snapshot.width = canvas.width;
+        this.wave_snapshot.height = canvas.height;
+        this.wave_snapshot.getContext("2d").drawImage(canvas, 0, 0);
+
+        this.start_playhead();
+    }
+
+    // Wheel + Ctrl = horizontal zoom (around the cursor), wheel + Shift = vertical zoom,
+    // drag = pan while zoomed in, double-click = reset.
+    attach_waveform_zoom(canvas){
+        this.wave_view = {start: 0, span: 1, vzoom: 1};
+        var view = this.wave_view;
+        var MAX_H = 256, MAX_V = 64;
+        var changed = () => {
+            if (this.synth.sound) this.redraw_waveform();
+        };
+        canvas.addEventListener("wheel", (event) => {
+            if (!event.ctrlKey && !event.shiftKey) return;
+            event.preventDefault();
+            var delta = event.deltaY || event.deltaX;
+            if (!delta) return;
+            var factor = delta < 0 ? 1.25 : 1 / 1.25;
+            if (event.ctrlKey) {
+                var rect = canvas.getBoundingClientRect();
+                var f = rect.width > 0 ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : 0.5;
+                var anchor = view.start + f * view.span;
+                view.span = Math.max(1 / MAX_H, Math.min(1, view.span / factor));
+                view.start = Math.max(0, Math.min(1 - view.span, anchor - f * view.span));
+            } else {
+                view.vzoom = Math.max(1, Math.min(MAX_V, view.vzoom * factor));
+            }
+            changed();
+        }, {passive: false});
+        canvas.addEventListener("dblclick", () => {
+            view.start = 0; view.span = 1; view.vzoom = 1;
+            changed();
+        });
+        canvas.addEventListener("mousedown", (event) => {
+            if (event.button !== 0 || view.span >= 1) return;
+            var last = event.clientX;
+            var move = (e) => {
+                var rect = canvas.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                view.start = Math.max(0, Math.min(1 - view.span, view.start - (e.clientX - last) / rect.width * view.span));
+                last = e.clientX;
+                changed();
+            };
+            var up = () => {
+                window.removeEventListener("mousemove", move);
+                window.removeEventListener("mouseup", up);
+            };
+            window.addEventListener("mousemove", move);
+            window.addEventListener("mouseup", up);
+            event.preventDefault();
+        });
+        canvas.title = "Ctrl + mouse wheel: zoom time. Shift + mouse wheel: zoom height. Drag: pan when zoomed. Double-click: reset.";
+    }
+
+    draw_zoom_label(context2d, canvas){
+        var view = this.wave_view;
+        if (!view || (view.span >= 1 && view.vzoom <= 1)) return;
+        var fmt = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
+        context2d.save();
+        context2d.font = "bold 20px sans-serif";
+        context2d.textBaseline = "top";
+        context2d.fillStyle = "rgba(102,57,49,0.75)";
+        context2d.fillText("time x" + fmt(1 / view.span) + "   height x" + fmt(view.vzoom), 8, 6);
+        context2d.restore();
+    }
+
+    // Animate a vertical line over the waveform while the current sound plays.
+    start_playhead(){
+        if (this.playhead_running) return;
+        this.playhead_running = true;
+        var step = () => {
+            var canvas = document.getElementById(this.name + "_waveform_canvas");
+            var sound = this.synth.sound;
+            var pos = (sound && sound.playback_position) ? sound.playback_position() : -1;
+            var visible = canvas && canvas.offsetParent !== null;
+            if (!canvas || !this.wave_snapshot) { this.playhead_running = false; return; }
+            var ctx = canvas.getContext("2d");
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(this.wave_snapshot, 0, 0);
+            if (pos >= 0 && visible) {
+                var view = this.wave_view || {start: 0, span: 1};
+                var frac = (pos / sound._buffer.duration - view.start) / view.span;
+                var x = Math.round(frac * canvas.width) + 0.5;
+                ctx.save();
+                if (frac >= 0 && frac <= 1) {
+                    ctx.lineWidth = 3;
+                    ctx.strokeStyle = '#e8452c';
+                    ctx.beginPath();
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, canvas.height);
+                    ctx.stroke();
+                }
+                ctx.restore();
+                requestAnimationFrame(step);
+            } else {
+                this.playhead_running = false;
+            }
+        };
+        requestAnimationFrame(step);
     }
 
     on_key_down(event){
