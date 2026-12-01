@@ -355,70 +355,104 @@ class SynthBase {
     /* CANVAS STUFF      */
     /*********************/
 
-    generateSilhouette(height){
+    // Min/max pairs [max0, min0, max1, min1, ...] for `columns` slices of the sound.
+    // start/span select the visible part as fractions of the whole (default: everything).
+    generateSilhouette(columns, start = 0, span = 1){
         var result=[];
-        
         var buffer=this.sound.getBuffer();
-
-        var curbar=0;
-        var curmax=buffer[0];
-        var curmin=buffer[0];
         var len=buffer.length;
-        for (var i=0;i<len;i++){
-            var val = buffer[i];
-            if (i/len>curbar/height){
-                    
-                if (Math.abs(curmax-curmin)<0.01){
-                    curmax+=0.005;
-                    curmin-=0.005;
-                }
-            
-                result.push(curmax);
-                result.push(curmin);
-                curbar++;
-                curmin=val;
-                curmax=val;
-            } else {
-                if (val<curmin) {
-                    curmin=val;
-                }
-                if (val>curmax) {
-                    curmax=val;
-                }
+        if (len<1) return result;
+        for (var x=0;x<columns;x++){
+            var from=(start+span*x/columns)*len;
+            var to=(start+span*(x+1)/columns)*len;
+            // include the neighbouring sample so a zoomed-in wave stays a connected line
+            var lo=Math.max(0,Math.min(len-1,Math.floor(from)));
+            var hi=Math.max(lo+1,Math.ceil(to));
+            hi=Math.min(len-1,hi);
+            var curmax=buffer[lo], curmin=buffer[lo];
+            for (var i=lo+1;i<=hi;i++){
+                var val=buffer[i];
+                if (val>curmax) curmax=val;
+                if (val<curmin) curmin=val;
             }
+            if (Math.abs(curmax-curmin)<0.01){
+                curmax+=0.005;
+                curmin-=0.005;
+            }
+            result.push(curmax);
+            result.push(curmin);
         }
-        result.push(curmax);
-        result.push(curmin);
-
         return result;
     }
 
-    drawWaveform(context2d){
+    // view: {start, span} = visible slice of the sound (fractions); vzoom = amplitude magnification,
+    // vcenter = amplitude shown at the vertical middle of the strip.
+    drawWaveform(context2d, view){
         var w = context2d.canvas.width;
         var h = context2d.canvas.height;
+        var c = h/2;
+        var start = view ? view.start : 0;
+        var span = view ? view.span : 1;
+        var vzoom = view ? view.vzoom : 1;
+        var vcenter = view ? (view.vcenter || 0) : 0;
 
-        var silhouette = this.generateSilhouette(h);
+        // time runs left (start) to right (end); amplitude spreads above/below the centre line
+        var silhouette = this.generateSilhouette(w, start, span);
+        var cols = Math.min(w, silhouette.length>>1);
+        if (cols<1) return;
+        // pixel row of an amplitude; values outside the strip are simply cut off by the canvas
+        var py = function(amp){
+            return c - (amp - vcenter) * vzoom * c;
+        };
+        var edge = function(i, k){
+            return py(silhouette[2*i+k]);
+        };
 
-        //go from top to bottom, drawing lines
+        context2d.save();
 
+        // faint guides: centre line (zero amplitude) and quarter-time ticks
+        context2d.lineWidth = 1;
+        context2d.strokeStyle = 'rgba(102,57,49,0.25)';
         context2d.beginPath();
-        context2d.lineWidth = '1'; // width of the line
-        context2d.strokeStyle = '#663931'; // color of the line
-    
-        var c = w/2;
-        var prev_l = 0;
-        var prev_r = 0;
-        for (var y=0;y<h;y++){
-            var l = c+silhouette[2*y+0]*1*c;
-            var r = c+silhouette[2*y+1]*1*c;
-            context2d.lineTo(l,h-y);
-            context2d.lineTo(r,h-y);
-            prev_l = l;
-            prev_r = r;
+        var zy = Math.round(py(0))+0.5;
+        context2d.moveTo(0, zy);
+        context2d.lineTo(w, zy);
+        context2d.stroke();
+        context2d.setLineDash([3,5]);
+        context2d.beginPath();
+        for (var q=1;q<4;q++){
+            var tx = Math.round(w*q/4)+0.5;
+            context2d.moveTo(tx, 0);
+            context2d.lineTo(tx, h);
         }
-        context2d.lineTo(prev_l,h-h);
-        context2d.lineTo(prev_r,h-h);
-        context2d.stroke();    
+        context2d.stroke();
+        context2d.setLineDash([]);
+
+        // filled body: upper edge left to right, lower edge back again
+        context2d.beginPath();
+        for (var x=0;x<cols;x++){
+            context2d.lineTo(x, edge(x,0));
+        }
+        for (var x=cols-1;x>=0;x--){
+            context2d.lineTo(x, edge(x,1));
+        }
+        context2d.closePath();
+        context2d.fillStyle = 'rgba(102,57,49,0.35)';
+        context2d.fill();
+
+        // crisp outline on both edges
+        context2d.lineJoin = 'round';
+        context2d.lineWidth = 2;
+        context2d.strokeStyle = '#663931';
+        for (var k=0;k<2;k++){
+            context2d.beginPath();
+            for (var x=0;x<cols;x++){
+                context2d.lineTo(x, edge(x,k));
+            }
+            context2d.stroke();
+        }
+
+        context2d.restore();
     }
 
 

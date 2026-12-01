@@ -12,6 +12,19 @@ class RealizedSound {
 
 
     source = null;
+    started_at = 0;
+    looping = false;
+
+    // Seconds into the buffer (0 .. duration) while playing, or -1 when not playing.
+    playback_position() {
+        if (this.source == null) return -1;
+        var duration = this._buffer.duration;
+        var elapsed = AUDIO_CONTEXT.currentTime - this.started_at;
+        if (elapsed < 0) elapsed = 0;
+        if (this.looping) return duration > 0 ? elapsed % duration : 0;
+        return elapsed < duration ? elapsed : -1;
+    }
+
     play(loop = false) {
         ULBS();
 
@@ -25,6 +38,8 @@ class RealizedSound {
         this.source.connect(AUDIO_CONTEXT.destination);
 
         var t = AUDIO_CONTEXT.currentTime;
+        this.started_at = t;
+        this.looping = loop;
         if (typeof this.source.start != 'undefined') {
             this.source.start(t);
         } else {
